@@ -24,6 +24,7 @@ final class ToolExecutor {
         return switch (toolUse.name()) {
             case "calculator" -> calculate(toolUse.input(Calculator.class));
             case "read_file" -> toolUse.input(ReadFile.class).execute();
+            case "search_files" -> toolUse.input(SearchFiles.class).execute();
             default -> throw new IllegalArgumentException("unknown tool: " + toolUse.name());
         };
     }

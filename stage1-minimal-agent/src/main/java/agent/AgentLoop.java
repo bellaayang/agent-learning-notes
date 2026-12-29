@@ -62,6 +62,7 @@ public final class AgentLoop {
                 .maxTokens(MAX_TOKENS)
                 .addTool(Calculator.class)
                 .addTool(ReadFile.class)
+                .addTool(SearchFiles.class)
                 .addUserMessage(question)
                 .build();
 
