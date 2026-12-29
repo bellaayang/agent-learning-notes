@@ -24,9 +24,9 @@
 |---|---|---|
 | 第 1 部分 | Tool use 的概念和往返流程 | 已学 |
 | 第 2 部分 | Java SDK 基础、工具定义、结构化 JSON 方案 | 已完成 |
-| 第 3 部分 | 解析 `tool_use`，执行工具，回传 `tool_result` | 代码已写（Calculator），待理解确认 |
-| 第 4 部分 | 把往返变成由 `stop_reason` 驱动的 agent loop | 代码已写（AgentLoop），待理解确认 |
-| 第 5 部分 | 最大步数、超时、错误处理；带过 parallel tool use、`tool_choice`、strict、tool runner | 超时、步数、错误处理代码已写，其余待学 |
+| 第 3 部分 | 解析 `tool_use`，执行工具，回传 `tool_result` | 已完成 |
+| 第 4 部分 | 把往返变成由 `stop_reason` 驱动的 agent loop | 已完成 |
+| 第 5 部分 | 最大步数、超时、错误处理 | 已完成；parallel tool use、`tool_choice`、tool runner 待学 |
 
 ---
 
@@ -75,8 +75,8 @@
 |---|---|---|
 | `tool_use` | 模型想调用工具，还没答完 | 执行工具，回传结果，继续循环 |
 | `end_turn` | 模型答完了 | 结束循环，输出最终回答 |
-| `max_tokens` | 输出被 `maxTokens` 截断 | 之后学，需要专门处理 |
-| 其他 | 之后学 | 之后学 |
+| `max_tokens` | 输出被 `maxTokens` 截断 | 抛异常，不能当成功 |
+| 其他（如 `refusal`） | 异常情况 | 抛异常，带上原因 |
 
 这就是第 4 部分 agent loop 的核心判断依据：**循环是由 `stop_reason` 驱动的**。
 
@@ -170,7 +170,7 @@ Java SDK 支持直接用一个类来定义工具：
 
 Stage 1 的做法：**把工具的 `input_schema` 当作 JSON 模具**。让模型"调用"一个工具，它的 `input` 就是符合 schema 的 JSON。设置 `strict: true` 可以强制输出匹配 schema。
 
-Structured outputs（专门的结构化输出功能）留到以后再学。
+后来也直接练了 structured outputs（专门的结构化输出功能），见下面"结构化输出"一节。
 
 ## 6. 坑点
 
@@ -242,23 +242,105 @@ Structured outputs（专门的结构化输出功能）留到以后再学。
 
 ---
 
-# 后续各部分预告
+# 第 3 部分：执行工具，回传结果
 
-## 第 3 部分：解析 `tool_use`，执行工具，回传 `tool_result`
+三条消息缺一不可：
 
-- 在响应块里找出 `tool_use`，取出 `id`、`name`、`input`。
-- 按 `name` 找到对应的 Java 方法，把 `input` 转成参数，执行。
-- 把结果包成 `tool_result`（带 `tool_use_id`），连同 assistant 的 `tool_use` 内容一起加进历史，再发一次请求。
-- 要实现的工具：calculator、read_file，之后再加 search。
+| 顺序 | role | 内容 |
+|---|---|---|
+| 1 | `user` | 问题 |
+| 2 | `assistant` | 模型上次回复的**完整内容**（含 `tool_use`，有 thinking 块也一起带） |
+| 3 | `user` | `tool_result`，`tool_use_id` 和第 2 条里的 `id` 一致 |
 
-## 第 4 部分：agent loop
+```java
+toolUse.input(Calculator.class)                 // JSON 直接转成对象
 
-- 把"请求 → 执行 → 回传"包进循环。
-- 循环由 `stop_reason` 驱动：`tool_use` 继续，`end_turn` 退出。
+request.toBuilder()                             // 复制原请求（模型、工具、历史都在）
+    .addMessage(response)                       // assistant 回复原样带回
+    .addUserMessageOfContentBlockParams(results)
+    .build();
+```
 
-## 第 5 部分：可靠性
+- `tool_result` 由我的程序提供，但放在 `user` 消息里。
+- 一次回复里有多个 `tool_use` 时，所有结果放进**同一条** `user` 消息。
+- 每个 `tool_use` 都必须有结果，工具失败也要回传，否则下一次请求会被拒绝。
 
-- 最大步数：防止死循环（对应 Stage 0 的"循环何时停止"）。
-- 超时：整个循环和单个工具都要有。
-- 错误处理：工具抛异常时，不要让程序崩，而是把错误信息作为 `tool_result` 回传，让模型自己决定怎么办。
-- 顺带了解：parallel tool use、`tool_choice`、strict、tool runner。
+# 第 4 部分：agent loop
+
+```
+重复最多 MAX_STEPS 次：
+    响应 = 发送(请求)
+    如果是 end_turn：返回文字
+    如果不是 tool_use：抛异常
+    结果 = 执行所有 tool_use
+    请求 = 请求 + 响应 + 结果
+抛异常（超过最大步数）
+```
+
+- **第一件事是发请求**。要不要用工具由模型决定，代码不判断问题类型。
+- 只有 `end_turn` 算成功。
+- 每轮历史加 2 条，第 n 次请求有 `2n - 1` 条消息，越往后越贵。
+- 用了 k 轮工具至少需要 k+1 步，最后一步用来给答案。
+- 加新工具时循环不用改：新建工具类、`ToolExecutor` 加一个 `case`、`AgentLoop` 加一行 `addTool`。
+
+# 第 5 部分：可靠性
+
+| 保护 | 做法 |
+|---|---|
+| 最大步数 | 10 步 |
+| 超时 | 单次请求 60 秒，整个循环 3 分钟 |
+| 重试 | SDK 自动重试 1 次（连接错误、429、5xx） |
+| 工具出错 | `ToolExecutor` 捕获异常，回传 `is_error: true`，让模型调整 |
+| API 出错 | 抛到 `main`，打印一行提示（此时联系不上模型，没法让它处理） |
+
+重试会重新计时，实际用时可能超过总时限。单个工具还没有加超时。
+
+# 工具设计
+
+工具是补模型**做不到的事**（读文件、查最新信息、精确计算、改变外部世界），不是按问题类型一个个写。
+
+| | 通用工具 | 专用工具 |
+|---|---|---|
+| 能力 | 大 | 小 |
+| 风险 | 大 | 小，参数好检查 |
+
+读文件类工具的安全要点：
+
+- 只允许访问 `sandbox/`。先用 `toRealPath()` 解析 `..` 和符号链接，**再**判断是否在目录内。
+- 限制文件大小和返回条数（`search_files` 最多 10 条），内容会发给 API。
+- 错误信息里不带本机绝对路径。
+
+实际观察到的行为：`read_file` 因文件超过 10 KB 失败后，模型自己改用另一个关键词搜索，并说明只看到了片段。
+
+# 结构化输出
+
+```java
+MessageCreateParams.builder()
+    .outputConfig(Meeting.class)   // 之后 .text() 直接返回 Meeting 对象
+```
+
+| | 工具调用 | 结构化输出 |
+|---|---|---|
+| 目的 | 让程序做一件事 | 让回答按固定格式 |
+| `stop_reason` | `tool_use` | `end_turn` |
+| 请求次数 | 至少两次 | 一次 |
+
+- 字段类型用 `Optional<String>`，schema 里是 `["string","null"]`，没提到的信息可以填 `null`。
+- description 里写清格式（`yyyy-MM-dd`、`HH:mm`）和"不要猜"。
+- 模型不知道今天几号，要在提示词里告诉它。
+
+# 踩过的坑
+
+| 现象 | 原因和处理 |
+|---|---|
+| 401 `invalid x-api-key` | 中转站的 key 发到了官方地址。先检查 `ANTHROPIC_BASE_URL` |
+| 中转站普通对话能用，带工具的请求 400 | 渠道限制了可用的客户端，换服务或用官方 API，不要伪装客户端 |
+| 模型列表里有，调用时提示不可用 | 列表不代表可用。模型名改用 `ANTHROPIC_MODEL` 环境变量指定 |
+| 换成官方 key 后，配置里还留着中转站地址 | 官方 key 会被发给中转站。换服务时 key 和地址一起改，终端里旧变量要 `unset` |
+| `source env.local.sh` 找不到文件 | 目录不对，要先进 `stage1-minimal-agent/` |
+
+# 还可以做的
+
+- 自己给 `read_file` 加 `offset` 和 `limit`，分段读大文件。
+- 学 parallel tool use、`tool_choice`、tool runner、MCP。
+- 按意思搜索（RAG），现在的 `search_files` 只做精确匹配。
