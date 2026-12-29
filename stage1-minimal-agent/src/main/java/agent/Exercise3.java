@@ -13,7 +13,7 @@ import java.util.List;
 public final class Exercise3 {
 
     private static final long MAX_TOKENS = 1024L;
-    private static final List<String> QUESTIONS = List.of("123456 × 789012 等于多少？", "你好");
+    private static final List<String> QUESTIONS = List.of("What is 123456 × 789012?", "Hello");
 
     private Exercise3() {}
 
@@ -43,7 +43,7 @@ public final class Exercise3 {
 
         BetaMessage message = client.beta().messages().create(params);
 
-        System.out.println("\n问题: " + question);
+        System.out.println("\nQuestion: " + question);
         System.out.println("stop_reason: "
                 + message.stopReason().map(Object::toString).orElse("(none)"));
         for (BetaContentBlock block : message.content()) {

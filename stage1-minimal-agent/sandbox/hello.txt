@@ -1,0 +1,2 @@
+Hello, this is a test file for read_file.
+The secret phrase is: blue giraffe.

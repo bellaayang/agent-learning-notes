@@ -15,18 +15,22 @@ final class ToolExecutor {
             return result(toolUse.id(), dispatch(toolUse), false);
         } catch (RuntimeException e) {
             // Report the failure to the model instead of crashing, so it can react.
-            System.err.println("工具 " + toolUse.name() + " 执行失败: " + e);
-            return result(toolUse.id(), "工具执行失败: " + e.getMessage(), true);
+            System.err.println("Tool " + toolUse.name() + " failed: " + e);
+            return result(toolUse.id(), "Tool execution failed: " + e.getMessage(), true);
         }
     }
 
     private static String dispatch(BetaToolUseBlock toolUse) {
-        if (!"calculator".equals(toolUse.name())) {
-            throw new IllegalArgumentException("未知工具: " + toolUse.name());
-        }
-        double value = toolUse.input(Calculator.class).execute();
+        return switch (toolUse.name()) {
+            case "calculator" -> calculate(toolUse.input(Calculator.class));
+            case "read_file" -> toolUse.input(ReadFile.class).execute();
+            default -> throw new IllegalArgumentException("unknown tool: " + toolUse.name());
+        };
+    }
+
+    private static String calculate(Calculator calculator) {
         // Plain notation: 97408265472 rather than 9.7408265472E10.
-        return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
+        return BigDecimal.valueOf(calculator.execute()).stripTrailingZeros().toPlainString();
     }
 
     private static BetaContentBlockParam result(String toolUseId, String content, boolean isError) {

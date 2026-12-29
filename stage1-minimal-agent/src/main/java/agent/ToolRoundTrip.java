@@ -13,7 +13,7 @@ import java.util.List;
 public final class ToolRoundTrip {
 
     private static final long MAX_TOKENS = 1024L;
-    private static final String QUESTION = "123456 × 789012 等于多少？";
+    private static final String QUESTION = "What is 123456 × 789012?";
 
     private ToolRoundTrip() {}
 
@@ -27,7 +27,7 @@ public final class ToolRoundTrip {
                 .addUserMessage(QUESTION)
                 .build();
         BetaMessage first = client.beta().messages().create(firstRequest);
-        print("第一次响应", first);
+        print("First response", first);
 
         // One reply may hold several tool_use blocks; every one needs a result.
         List<BetaContentBlockParam> results = first.content().stream()
@@ -43,7 +43,7 @@ public final class ToolRoundTrip {
                 .addMessage(first)
                 .addUserMessageOfContentBlockParams(results)
                 .build();
-        print("第二次响应", client.beta().messages().create(secondRequest));
+        print("Second response", client.beta().messages().create(secondRequest));
     }
 
     private static AnthropicClient createClient() {

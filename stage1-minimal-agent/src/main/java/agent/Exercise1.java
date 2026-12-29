@@ -30,14 +30,14 @@ public final class Exercise1 {
         MessageCreateParams params = MessageCreateParams.builder()
                 .model(System.getenv().getOrDefault("ANTHROPIC_MODEL", Model.CLAUDE_SONNET_5_5.asString()))
                 .maxTokens(MAX_TOKENS)
-                .addUserMessage("用一句话解释什么是 agent loop。")
+                .addUserMessage("Explain what an agent loop is in one sentence.")
                 .build();
 
         Message message = client.messages().create(params);
 
         // content() is a list of blocks; keep only the text ones.
         for (ContentBlock block : message.content()) {
-            block.text().ifPresent(textBlock -> System.out.println("回复: " + textBlock.text()));
+            block.text().ifPresent(textBlock -> System.out.println("Reply: " + textBlock.text()));
         }
 
         // stopReason() is Optional: the field may be absent in a response.
