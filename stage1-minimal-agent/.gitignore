@@ -1,0 +1,6 @@
+target/
+.idea/
+*.iml
+env.local.sh
+.vscode/launch.json
+sandbox/notes/
